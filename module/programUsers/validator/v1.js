@@ -7,6 +7,21 @@
 
 module.exports = (req) => {
 	let programUsersValidator = {
+		reassign: function () {
+			req.checkBody('tenantId').notEmpty().withMessage('tenantId is required')
+			req.checkBody('sourceLcId').notEmpty().withMessage('sourceLcId is required')
+			req.checkBody('targetLcId').notEmpty().withMessage('targetLcId is required')
+			req.checkBody('participantIds').custom((value) => {
+				if (!Array.isArray(value) || !value.length) throw new Error('participantIds must be a non-empty array')
+				return true
+			})
+			req.checkBody('programId').custom((value) => {
+				if (!value && !req.body.programExternalId)
+					throw new Error('Either programId or programExternalId is required')
+				return true
+			})
+		},
+
 		createOrUpdate: function () {
 			// Either programId or programExternalId is required
 			req.checkBody('programId')
@@ -80,6 +95,7 @@ module.exports = (req) => {
 							'COMPLETED',
 							'GRADUATED',
 							'DROPPED_OUT',
+							'REASSIGNED',
 						]
 						if (!validStatuses.includes(value)) {
 							throw new Error(`Invalid status. Must be one of: ${validStatuses.join(', ')}`)

@@ -65,6 +65,36 @@ module.exports = class ProgramUsers extends Abstract {
 	}
 
 	/**
+	 * Move participants from one LC to another (internal, called by the utility service)
+	 * @method
+	 * @name reassign
+	 * @param {Object} req - request object
+	 * @param {String} req.body.tenantId - tenant id
+	 * @param {String} req.body.sourceLcId - current LC user id
+	 * @param {String} req.body.targetLcId - destination LC user id
+	 * @param {Array} req.body.participantIds - participant user ids
+	 * @returns {Object} { moved: [participantId], failed: [{ participantId, reason }] }
+	 */
+	async reassign(req) {
+		return new Promise(async (resolve, reject) => {
+			try {
+				const validationError = req.validationErrors()
+				if (validationError.length) {
+					throw { status: HTTP_STATUS_CODE.bad_request.status, message: validationError }
+				}
+				const result = await programUsersHelper.reassignParticipants(req.body)
+				if (!result.success) throw { status: result.status, message: result.message }
+				return resolve(result)
+			} catch (error) {
+				return reject({
+					status: error.status ? error.status : HTTP_STATUS_CODE.internal_server_error.status,
+					message: error.message || 'Internal server error',
+				})
+			}
+		})
+	}
+
+	/**
 	 * Get entities from a program user with pagination and search
 	 * @method
 	 * @name getEntities

@@ -1445,10 +1445,10 @@ module.exports = class UserProjectsHelper {
 				// 2. Determine target Program ID and User ID
 				// If Scenario 2 (IDP), we look up the creator's record via referenceFrom
 				let targetProgramId = isSelfCreated ? project.programId.toString() : project.referenceFrom.toString()
-				const targetUserId = project.createdBy.toString()
+				let targetUserId = project.createdBy.toString()
 
 				// 3. Fetch Program User Document
-				const [programUser] = await programUsersQueries.programUsersDocument(
+				let [programUser] = await programUsersQueries.programUsersDocument(
 					{
 						userId: targetUserId,
 						programId: targetProgramId,
@@ -1460,7 +1460,25 @@ module.exports = class UserProjectsHelper {
 					return { success: true, message: 'No program user mapping found' }
 				}
 
-				const entity = programUser.entities.find((e) => e.entityId === project.entityId)
+				let entity = programUser.entities.find((e) => e.entityId === project.entityId)
+
+				// The project was created by the coach the participant had then. After a reassignment that coach's entry is
+				// only history (REASSIGNED): progress goes to the coach the participant is mapped to now
+				if (entity?.status === 'REASSIGNED') {
+					const [participant] = await programUsersQueries.programUsersDocument(
+						{ userId: entity.userId, programId: targetProgramId },
+						['hierarchy']
+					)
+					const currentLcId = participant?.hierarchy?.find((h) => h.level === 0)?.id
+					if (currentLcId && currentLcId !== targetUserId) {
+						targetUserId = currentLcId
+						;[programUser] = await programUsersQueries.programUsersDocument(
+							{ userId: targetUserId, programId: targetProgramId },
+							['_id', 'entities']
+						)
+						entity = programUser?.entities.find((e) => e.entityId === project.entityId)
+					}
+				}
 				if (!entity) {
 					return { success: true, message: 'Entity not found in program' }
 				}
