@@ -767,11 +767,15 @@ module.exports = class ProgramUsersHelper {
 				}
 			}
 
-			// participant -> [{ level: 0, id: target LC }, then the target LC's own chain one level further up]
-			const newHierarchy = [
-				{ level: 0, id: String(targetLcId) },
-				...(target.hierarchy || []).map((h) => ({ level: h.level + 1, id: h.id })),
-			]
+			// Reassignment only changes level 0 (the coach). The levels above it (the supervisor) stay exactly as the
+			// participant already has them; only a participant that has no upper level yet gets the target LC's chain.
+			const targetChain = (target.hierarchy || []).map((h) => ({ level: h.level + 1, id: h.id }))
+			const buildHierarchy = (currentHierarchy) => {
+				const upper = (currentHierarchy || [])
+					.filter((h) => h.level >= 1)
+					.map((h) => ({ level: h.level, id: h.id }))
+				return [{ level: 0, id: String(targetLcId) }, ...(upper.length ? upper : targetChain)]
+			}
 
 			const moved = []
 			const failed = []
@@ -844,7 +848,7 @@ module.exports = class ProgramUsersHelper {
 					markedOnSource = true
 					await model.updateOne(
 						{ _id: participant._id },
-						{ $set: { hierarchy: newHierarchy, updatedAt: new Date() } }
+						{ $set: { hierarchy: buildHierarchy(oldHierarchy), updatedAt: new Date() } }
 					)
 					moved.push(participantId)
 				} catch (err) {
