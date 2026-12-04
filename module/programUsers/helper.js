@@ -698,12 +698,12 @@ module.exports = class ProgramUsersHelper {
 	 * recalculate both LCs' overview.assigned. A step that fails undoes the earlier steps of that participant only.
 	 * @method
 	 * @name reassignParticipants
-	 * @param {Object} bodyData - { tenantId, programId|programExternalId, sourceLcId, targetLcId, participantIds[], supervisorId? }
+	 * @param {Object} bodyData - { tenantId, programId|programExternalId, originalId, targetId, userIds[], eventType, supervisorId? }
 	 * @returns {Object} { success, status, message, result: { moved[], failed[{ participantId, reason }] } }
 	 */
 	static async reassignParticipants(bodyData) {
-		const { tenantId, programId, programExternalId, sourceLcId, targetLcId, supervisorId } = bodyData
-		const participantIds = [...new Set((bodyData.participantIds || []).map(String))]
+		const { tenantId, programId, programExternalId, originalId: sourceLcId, targetId: targetLcId, supervisorId } = bodyData
+		const participantIds = [...new Set((bodyData.userIds || []).map(String))]
 		const model = database.models.programUsers
 		const fail = (status, message) => ({ success: false, status, message })
 		try {

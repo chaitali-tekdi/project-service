@@ -70,10 +70,10 @@ module.exports = class ProgramUsers extends Abstract {
 	 * @name reassign
 	 * @param {Object} req - request object
 	 * @param {String} req.body.tenantId - tenant id
-	 * @param {String} req.body.sourceLcId - current LC user id
-	 * @param {String} req.body.targetLcId - destination LC user id
-	 * @param {Array} req.body.participantIds - participant user ids
-	 * @returns {Object} { moved: [participantId], failed: [{ participantId, reason }] }
+	 * @param {String} req.body.originalId - current LC user id
+	 * @param {String} req.body.targetId - destination LC user id
+	 * @param {Array} req.body.userIds - participant user ids
+	 * @returns {Object} { moved: [userId], failed: [{ userId, reason }] }
 	 */
 	async reassign(req) {
 		return new Promise(async (resolve, reject) => {
@@ -83,7 +83,6 @@ module.exports = class ProgramUsers extends Abstract {
 					throw { status: HTTP_STATUS_CODE.bad_request.status, message: validationError }
 				}
 				const result = await programUsersHelper.reassignParticipants(req.body)
-				if (!result.success) throw { status: result.status, message: result.message }
 				return resolve(result)
 			} catch (error) {
 				return reject({

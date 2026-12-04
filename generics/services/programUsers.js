@@ -651,7 +651,6 @@ module.exports = class ProgramUsersService {
 				completed: 0,
 				graduated: 0,
 				droppedout: 0,
-				reassigned: 0,
 				not_eligible: 0,
 				total: entities.filter((e) => e.status !== 'REASSIGNED').length,
 			}
@@ -676,9 +675,6 @@ module.exports = class ProgramUsersService {
 					case 'DROPPED_OUT':
 						statusCounts.droppedout++
 						break
-					case 'REASSIGNED':
-						statusCounts.reassigned++
-						break
 					case 'NOT_ELIGIBLE':
 						statusCounts.not_eligible++
 						break
@@ -696,7 +692,6 @@ module.exports = class ProgramUsersService {
 						'overview.completed': statusCounts.completed,
 						'overview.graduated': statusCounts.graduated,
 						'overview.droppedout': statusCounts.droppedout,
-						'overview.reassigned': statusCounts.reassigned,
 						'overview.not_eligible': statusCounts.not_eligible,
 						'overview.lastModified': new Date(),
 					},

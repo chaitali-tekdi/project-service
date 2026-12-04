@@ -9,10 +9,11 @@ module.exports = (req) => {
 	let programUsersValidator = {
 		reassign: function () {
 			req.checkBody('tenantId').notEmpty().withMessage('tenantId is required')
-			req.checkBody('sourceLcId').notEmpty().withMessage('sourceLcId is required')
-			req.checkBody('targetLcId').notEmpty().withMessage('targetLcId is required')
-			req.checkBody('participantIds').custom((value) => {
-				if (!Array.isArray(value) || !value.length) throw new Error('participantIds must be a non-empty array')
+			req.checkBody('originalId').notEmpty().withMessage('originalId is required')
+			req.checkBody('targetId').notEmpty().withMessage('targetId is required')
+			req.checkBody('eventType').notEmpty().withMessage('eventType is required')
+			req.checkBody('userIds').custom((value) => {
+				if (!Array.isArray(value) || !value.length) throw new Error('userIds must be a non-empty array')
 				return true
 			})
 			req.checkBody('programId').custom((value) => {
