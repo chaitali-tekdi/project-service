@@ -702,7 +702,14 @@ module.exports = class ProgramUsersHelper {
 	 * @returns {Object} { success, status, message, result: { moved[], failed[{ participantId, reason }] } }
 	 */
 	static async reassignParticipants(bodyData) {
-		const { tenantId, programId, programExternalId, originalId: sourceLcId, targetId: targetLcId, supervisorId } = bodyData
+		const {
+			tenantId,
+			programId,
+			programExternalId,
+			originalId: sourceLcId,
+			targetId: targetLcId,
+			supervisorId,
+		} = bodyData
 		const participantIds = [...new Set((bodyData.userIds || []).map(String))]
 		const model = database.models.programUsers
 		const fail = (status, message) => ({ success: false, status, message })
@@ -732,6 +739,14 @@ module.exports = class ProgramUsersHelper {
 			// source LC; otherwise the moved participants would lose every level above the LC.
 			let target = await findDoc(targetLcId)
 			if (!target) {
+				// A supervisor may only use LCs already mapped to them: an LC without a document is mapped to nobody, and
+				// creating it here would silently put it under the source LC's supervisor
+				if (supervisorId) {
+					return fail(
+						HTTP_STATUS_CODE.forbidden.status,
+						'Both Linkage Champions must be mapped to the supervisor'
+					)
+				}
 				await model.updateOne(
 					{ userId: String(targetLcId), programId: resolvedProgramId },
 					{
