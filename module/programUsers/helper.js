@@ -695,9 +695,10 @@ module.exports = class ProgramUsersHelper {
 	 * Move participants from one Linkage Champion (LC) to another inside the global LC programme.
 	 * Per participant: remove their entry from the source LC's entities (their real status, e.g. ONBOARDED or
 	 * IN_PROGRESS, is preserved, never overwritten), add that same entry to the target LC's entities, point the
-	 * participant's hierarchy at the target LC (and the target LC's supervisor chain), stamp a reassignHistory
-	 * { sourceLC, targetedLC, reassignedAt } onto hierarchy levels 0 and 1, then recalculate both LCs'
-	 * overview.assigned. A step that fails undoes the earlier steps of that participant only.
+	 * participant's hierarchy at the target LC (and the target LC's supervisor chain), sets reassignHistory
+	 * { sourceLC, targetedLC, reassignedAt } on the participant document itself (a sibling of hierarchy, not
+	 * inside it), then recalculate both LCs' overview.assigned. A step that fails undoes the earlier steps of
+	 * that participant only.
 	 * @method
 	 * @name reassignParticipants
 	 * @param {Object} bodyData - { tenantId, programId|programExternalId, originalId, targetId, userIds[], eventType, supervisorId? }
@@ -940,19 +941,16 @@ module.exports = class ProgramUsersHelper {
 						}
 						revivedOnTarget = true
 					}
-					// Source entry was already removed above. Record this move as a reassignHistory entry on the
-					// hierarchy levels it changed (0 = new coach, 1 = new supervisor, when there is one).
+					// Source entry was already removed above. Record this move as a reassignHistory field on the
+					// participant document itself, alongside (not inside) hierarchy.
 					const reassignHistory = {
 						sourceLC: String(sourceLcId),
 						targetedLC: String(targetLcId),
 						reassignedAt: new Date(),
 					}
-					const newHierarchy = buildHierarchy(oldHierarchy).map((h) =>
-						h.level === 0 || h.level === 1 ? { ...h, reassignHistory } : h
-					)
 					await model.updateOne(
 						{ _id: participant._id },
-						{ $set: { hierarchy: newHierarchy, updatedAt: new Date() } }
+						{ $set: { hierarchy: buildHierarchy(oldHierarchy), reassignHistory, updatedAt: new Date() } }
 					)
 					moved.push(participantId)
 					if (entity.entityId) entityIds[participantId] = String(entity.entityId)

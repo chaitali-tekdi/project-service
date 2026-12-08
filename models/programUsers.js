@@ -1,6 +1,6 @@
 /**
  * Reassign History Schema
- * Recorded on a hierarchy level that changed because of a Participant Reassignment
+ * Recorded on the program user document itself (not inside hierarchy) after a Participant Reassignment
  */
 const reassignHistorySchema = {
 	sourceLC: {
@@ -32,11 +32,6 @@ const hierarchySchema = {
 		type: String,
 		required: true,
 		description: 'User ID of the manager (LC, Supervisor, etc.)',
-	},
-	reassignHistory: {
-		type: reassignHistorySchema,
-		required: false,
-		description: 'Present on levels 0 and 1 after a Participant Reassignment moved this user here',
 	},
 }
 
@@ -71,6 +66,11 @@ module.exports = {
 			type: [hierarchySchema],
 			default: [],
 			description: "Management hierarchy (level 0 = direct manager, level 1 = manager's manager, etc.)",
+		},
+		reassignHistory: {
+			type: reassignHistorySchema,
+			required: false,
+			description: 'Present after a Participant Reassignment moved this user to their current hierarchy',
 		},
 
 		// ============================================
