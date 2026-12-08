@@ -794,6 +794,8 @@ module.exports = class ProgramUsersHelper {
 
 			const moved = []
 			const failed = []
+			// participant user id -> entity id (the id observations / submissions in samiksha are stored under)
+			const entityIds = {}
 			for (const participantId of participantIds) {
 				let addedToTarget = false
 				let markedOnSource = false
@@ -866,6 +868,7 @@ module.exports = class ProgramUsersHelper {
 						{ $set: { hierarchy: buildHierarchy(oldHierarchy), updatedAt: new Date() } }
 					)
 					moved.push(participantId)
+					if (entity.entityId) entityIds[participantId] = String(entity.entityId)
 				} catch (err) {
 					// Undo what this participant already changed, so source/target/participant stay consistent
 					try {
@@ -908,7 +911,7 @@ module.exports = class ProgramUsersHelper {
 				success: true,
 				status: HTTP_STATUS_CODE.ok.status,
 				message: failed.length ? 'Participants reassigned partially' : 'Participants reassigned successfully',
-				result: { moved, failed },
+				result: { moved, failed, entityIds },
 			}
 		} catch (error) {
 			console.error('ProgramUsers reassignParticipants error:', error)
