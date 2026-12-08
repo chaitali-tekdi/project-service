@@ -795,8 +795,19 @@ module.exports = class ProgramUsersHelper {
 
 			// Participants that cannot be reassigned: dropped out / not eligible / inactive entity, or a deactivated /
 			// inactive account in the user service (a lookup failure does not block the move)
-			const normStatus = (v) => String(v ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_')
-			const INELIGIBLE = new Set(['DROPPED_OUT', 'DROPOUT', 'NOT_ELIGIBLE', 'INELIGIBLE', 'INACTIVE', 'DEACTIVATED'])
+			const normStatus = (v) =>
+				String(v ?? '')
+					.trim()
+					.toUpperCase()
+					.replace(/[\s-]+/g, '_')
+			const INELIGIBLE = new Set([
+				'DROPPED_OUT',
+				'DROPOUT',
+				'NOT_ELIGIBLE',
+				'INELIGIBLE',
+				'INACTIVE',
+				'DEACTIVATED',
+			])
 			const blockedAccounts = new Set()
 			try {
 				const accounts = await userService.accountSearch(
@@ -810,6 +821,11 @@ module.exports = class ProgramUsersHelper {
 				)
 				const accountRows = accounts?.success ? accounts.data?.data || [] : []
 				accountRows.forEach((u) => INELIGIBLE.has(normStatus(u.status)) && blockedAccounts.add(String(u.id)))
+				// An account the user service does not return at all cannot be verified as active: not reassignable
+				if (accounts?.success) {
+					const returned = new Set(accountRows.map((u) => String(u.id)))
+					participantIds.forEach((id) => !returned.has(id) && blockedAccounts.add(id))
+				}
 			} catch (accountErr) {
 				console.error('ProgramUsers reassignParticipants account status lookup failed:', accountErr)
 			}
@@ -854,10 +870,31 @@ module.exports = class ProgramUsersHelper {
 						})
 						continue
 					}
-					if (INELIGIBLE.has(normStatus(entity.status)) || blockedAccounts.has(participantId)) {
+					// The status is stored twice (the LC's entity and the participant's own document, kept in step by
+					// updateEntity) plus the account status in the user service: any of them blocks the move
+					if (
+						INELIGIBLE.has(normStatus(entity.status)) ||
+						INELIGIBLE.has(normStatus(participant.status)) ||
+						blockedAccounts.has(participantId)
+					) {
 						failed.push({
 							participantId,
 							reason: 'Participant is not eligible for reassignment (dropped out, not eligible, inactive or deactivated)',
+						})
+						continue
+					}
+					// A dropout waiting for supervisor approval already takes the participant out of the programme
+					if (
+						entity.entityId &&
+						(await changeRequestsHelper.hasPendingRequest(
+							'PROGRAM_USER_DROPPING_OUT',
+							String(entity.entityId),
+							null
+						))
+					) {
+						failed.push({
+							participantId,
+							reason: 'Participant is not eligible for reassignment (dropout request pending approval)',
 						})
 						continue
 					}

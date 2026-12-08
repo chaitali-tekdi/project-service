@@ -587,6 +587,28 @@ module.exports = class ProgramUsersService {
 	}
 
 	/**
+	 * The coach whose document currently holds an entity (participant) as an active entry. A REASSIGNED entry is
+	 * history, so after a reassignment this is the new coach, not the one that held the participant before.
+	 * @method
+	 * @name findCurrentEntityHolder
+	 * @param {String} programId - program ID (optional)
+	 * @param {String} programExternalId - program external ID (optional)
+	 * @param {String} entityId - entity id of the participant
+	 * @param {String} tenantId - tenant ID
+	 * @returns {String|null} userId of the current coach
+	 */
+	static async findCurrentEntityHolder(programId, programExternalId, entityId, tenantId) {
+		const query = {
+			tenantId,
+			entities: { $elemMatch: { entityId: String(entityId), status: { $ne: 'REASSIGNED' } } },
+		}
+		if (programId) query.programId = String(programId)
+		else if (programExternalId) query.programExternalId = programExternalId
+		const [doc] = await programUsersQueries.programUsersDocument(query, ['userId'])
+		return doc ? doc.userId : null
+	}
+
+	/**
 	 * Update specific fields of an entity within a program user
 	 * @method
 	 * @name updateEntity
