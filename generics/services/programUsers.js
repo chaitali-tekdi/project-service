@@ -260,6 +260,31 @@ module.exports = class ProgramUsersService {
 			const paginatedEntities = filteredEntities.slice(skip, skip + limit)
 
 			const userIds = paginatedEntities.map((entity) => entity.userId).filter(Boolean)
+
+			// reassignHistory is recorded on the participant's own programUsers document (set by
+			// reassignParticipants), never copied onto the entity subdocument above, so it has to be
+			// looked up separately and merged in below.
+			let reassignHistoryByUserId = new Map()
+			try {
+				const participantFilter = {
+					tenantId: userDetails.userInformation.tenantId,
+					userId: { $in: userIds },
+				}
+				if (programId) participantFilter.programId = programId
+				else if (programExternalId) participantFilter.programExternalId = programExternalId
+
+				const participantDocs = await programUsersQueries.programUsersDocument(participantFilter, [
+					'userId',
+					'reassignHistory',
+				])
+				reassignHistoryByUserId = new Map(
+					participantDocs.map((doc) => [doc.userId, doc.reassignHistory || null])
+				)
+			} catch (error) {
+				// Best-effort: a reassignHistory lookup failure shouldn't block the entities list.
+				console.error('[ReassignHistory Lookup Error]', error.message || error)
+			}
+
 			// Fetch user details from user service
 			// Use page=1 and limit=userIds.length because entities are already paginated above;
 			// passing the original page/limit would cause the user service to paginate again and
@@ -329,6 +354,7 @@ module.exports = class ProgramUsersService {
 				return {
 					...entity,
 					hierarchy: entityHierarchy,
+					reassignHistory: reassignHistoryByUserId.get(entity.userId) || null,
 					userDetails: userData || null,
 					pendingChangeRequest: pendingByEntityId.get(entity.entityId) || [],
 				}
