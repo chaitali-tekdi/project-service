@@ -1500,11 +1500,13 @@ module.exports = class UserProjectsHelper {
 
 				let entity = programUser.entities.find((e) => e.entityId === project.entityId)
 
-				// The project was created by the coach the participant had then. After a reassignment that coach's entry is
-				// only history (REASSIGNED): progress goes to the coach the participant is mapped to now
-				if (entity?.status === 'REASSIGNED') {
+				// The project was created by the coach the participant had then. After a reassignment that coach no
+				// longer holds this entity at all (it was moved to the new coach's entities, not kept behind); for
+				// older data it may instead still hold a REASSIGNED history copy. Either way, progress goes to the
+				// coach the participant is mapped to now.
+				if (!entity || entity.status === 'REASSIGNED') {
 					const [participant] = await programUsersQueries.programUsersDocument(
-						{ userId: entity.userId, programId: targetProgramId },
+						{ userId: entity?.userId || project.userId?.toString(), programId: targetProgramId },
 						['hierarchy']
 					)
 					const currentLcId = participant?.hierarchy?.find((h) => h.level === 0)?.id

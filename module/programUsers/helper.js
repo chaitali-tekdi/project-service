@@ -693,9 +693,11 @@ module.exports = class ProgramUsersHelper {
 
 	/**
 	 * Move participants from one Linkage Champion (LC) to another inside the global LC programme.
-	 * Per participant: add to the target LC's entities (keeping the entity data and status), mark the source LC's
-	 * entry as REASSIGNED (kept as history, not removed), point the participant's hierarchy at the target LC (and the target LC's supervisor chain), then
-	 * recalculate both LCs' overview.assigned. A step that fails undoes the earlier steps of that participant only.
+	 * Per participant: remove their entry from the source LC's entities (their real status, e.g. ONBOARDED or
+	 * IN_PROGRESS, is preserved, never overwritten), add that same entry to the target LC's entities, point the
+	 * participant's hierarchy at the target LC (and the target LC's supervisor chain), stamp a reassignHistory
+	 * { sourceLC, targetedLC, reassignedAt } onto hierarchy levels 0 and 1, then recalculate both LCs'
+	 * overview.assigned. A step that fails undoes the earlier steps of that participant only.
 	 * @method
 	 * @name reassignParticipants
 	 * @param {Object} bodyData - { tenantId, programId|programExternalId, originalId, targetId, userIds[], eventType, supervisorId? }
@@ -836,7 +838,7 @@ module.exports = class ProgramUsersHelper {
 			const entityIds = {}
 			for (const participantId of participantIds) {
 				let addedToTarget = false
-				let markedOnSource = false
+				let removedFromSource = false
 				let revivedOnTarget = false
 				let entity = null
 				let oldHierarchy = null
@@ -900,15 +902,16 @@ module.exports = class ProgramUsersHelper {
 					}
 					oldHierarchy = participant.hierarchy || []
 
-					// Claim the source entry FIRST and atomically: of two concurrent requests for the same participant
-					// only one flips it to REASSIGNED, the other finds nothing to claim and fails
+					// Claim the source entry FIRST and atomically, by removing it: of two concurrent requests for the
+					// same participant only one pulls it, the other finds nothing left to claim and fails. The
+					// participant's real status (e.g. ONBOARDED, IN_PROGRESS) is never changed to REASSIGNED; they
+					// are simply no longer listed under the source LC.
 					const claimed = await model.updateOne(
 						{
 							_id: source._id,
 							entities: { $elemMatch: { userId: participantId, status: { $ne: 'REASSIGNED' } } },
 						},
-						{ $set: { 'entities.$[e].status': 'REASSIGNED', updatedAt: new Date() } },
-						{ arrayFilters: [{ 'e.userId': participantId, 'e.status': { $ne: 'REASSIGNED' } }] }
+						{ $pull: { entities: { userId: participantId } }, $set: { updatedAt: new Date() } }
 					)
 					if (!(claimed.modifiedCount ?? claimed.nModified)) {
 						failed.push({
@@ -917,7 +920,7 @@ module.exports = class ProgramUsersHelper {
 						})
 						continue
 					}
-					markedOnSource = true
+					removedFromSource = true
 
 					// Target: push a new entry; if it only holds an old REASSIGNED entry (participant came back), reuse it
 					let added = await model.updateOne(
@@ -937,22 +940,27 @@ module.exports = class ProgramUsersHelper {
 						}
 						revivedOnTarget = true
 					}
-					// Source entry was already flipped to REASSIGNED above (kept as history)
+					// Source entry was already removed above. Record this move as a reassignHistory entry on the
+					// hierarchy levels it changed (0 = new coach, 1 = new supervisor, when there is one).
+					const reassignHistory = {
+						sourceLC: String(sourceLcId),
+						targetedLC: String(targetLcId),
+						reassignedAt: new Date(),
+					}
+					const newHierarchy = buildHierarchy(oldHierarchy).map((h) =>
+						h.level === 0 || h.level === 1 ? { ...h, reassignHistory } : h
+					)
 					await model.updateOne(
 						{ _id: participant._id },
-						{ $set: { hierarchy: buildHierarchy(oldHierarchy), updatedAt: new Date() } }
+						{ $set: { hierarchy: newHierarchy, updatedAt: new Date() } }
 					)
 					moved.push(participantId)
 					if (entity.entityId) entityIds[participantId] = String(entity.entityId)
 				} catch (err) {
 					// Undo what this participant already changed, so source/target/participant stay consistent
 					try {
-						if (markedOnSource)
-							await model.updateOne(
-								{ _id: source._id },
-								{ $set: { 'entities.$[e].status': entity.status } },
-								{ arrayFilters: [{ 'e.userId': participantId, 'e.status': 'REASSIGNED' }] }
-							)
+						if (removedFromSource)
+							await model.updateOne({ _id: source._id }, { $push: { entities: entity } })
 						if (addedToTarget)
 							await model.updateOne(
 								{ _id: target._id },

@@ -1,4 +1,23 @@
 /**
+ * Reassign History Schema
+ * Recorded on a hierarchy level that changed because of a Participant Reassignment
+ */
+const reassignHistorySchema = {
+	sourceLC: {
+		type: String,
+		description: 'User ID of the Linkage Champion the participant was moved from',
+	},
+	targetedLC: {
+		type: String,
+		description: 'User ID of the Linkage Champion the participant was moved to',
+	},
+	reassignedAt: {
+		type: Date,
+		description: 'When this reassignment happened',
+	},
+}
+
+/**
  * Hierarchy Schema
  * Stores the management chain (who reports to whom)
  */
@@ -13,6 +32,11 @@ const hierarchySchema = {
 		type: String,
 		required: true,
 		description: 'User ID of the manager (LC, Supervisor, etc.)',
+	},
+	reassignHistory: {
+		type: reassignHistorySchema,
+		required: false,
+		description: 'Present on levels 0 and 1 after a Participant Reassignment moved this user here',
 	},
 }
 
