@@ -782,14 +782,36 @@ module.exports = class ProgramUsersHelper {
 				}
 			}
 
-			// Reassignment only changes level 0 (the coach). The levels above it (the supervisor) stay exactly as the
-			// participant already has them; only a participant that has no upper level yet gets the target LC's chain.
+			// The participant reports to the target LC and to the target LC's own supervisor chain, so the supervisor
+			// of the new coach (not the old one) sees the participant. Only when the target LC has no chain at all
+			// are the participant's existing upper levels kept.
 			const targetChain = (target.hierarchy || []).map((h) => ({ level: h.level + 1, id: h.id }))
 			const buildHierarchy = (currentHierarchy) => {
 				const upper = (currentHierarchy || [])
 					.filter((h) => h.level >= 1)
 					.map((h) => ({ level: h.level, id: h.id }))
-				return [{ level: 0, id: String(targetLcId) }, ...(upper.length ? upper : targetChain)]
+				return [{ level: 0, id: String(targetLcId) }, ...(targetChain.length ? targetChain : upper)]
+			}
+
+			// Participants that cannot be reassigned: dropped out / not eligible / inactive entity, or a deactivated /
+			// inactive account in the user service (a lookup failure does not block the move)
+			const normStatus = (v) => String(v ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_')
+			const INELIGIBLE = new Set(['DROPPED_OUT', 'DROPOUT', 'NOT_ELIGIBLE', 'INELIGIBLE', 'INACTIVE', 'DEACTIVATED'])
+			const blockedAccounts = new Set()
+			try {
+				const accounts = await userService.accountSearch(
+					participantIds,
+					tenantId,
+					'all',
+					[],
+					null,
+					1,
+					Math.max(participantIds.length, 1)
+				)
+				const accountRows = accounts?.success ? accounts.data?.data || [] : []
+				accountRows.forEach((u) => INELIGIBLE.has(normStatus(u.status)) && blockedAccounts.add(String(u.id)))
+			} catch (accountErr) {
+				console.error('ProgramUsers reassignParticipants account status lookup failed:', accountErr)
 			}
 
 			const moved = []
@@ -832,7 +854,33 @@ module.exports = class ProgramUsersHelper {
 						})
 						continue
 					}
+					if (INELIGIBLE.has(normStatus(entity.status)) || blockedAccounts.has(participantId)) {
+						failed.push({
+							participantId,
+							reason: 'Participant is not eligible for reassignment (dropped out, not eligible, inactive or deactivated)',
+						})
+						continue
+					}
 					oldHierarchy = participant.hierarchy || []
+
+					// Claim the source entry FIRST and atomically: of two concurrent requests for the same participant
+					// only one flips it to REASSIGNED, the other finds nothing to claim and fails
+					const claimed = await model.updateOne(
+						{
+							_id: source._id,
+							entities: { $elemMatch: { userId: participantId, status: { $ne: 'REASSIGNED' } } },
+						},
+						{ $set: { 'entities.$[e].status': 'REASSIGNED', updatedAt: new Date() } },
+						{ arrayFilters: [{ 'e.userId': participantId, 'e.status': { $ne: 'REASSIGNED' } }] }
+					)
+					if (!(claimed.modifiedCount ?? claimed.nModified)) {
+						failed.push({
+							participantId,
+							reason: 'Participant is not assigned to the source Linkage Champion',
+						})
+						continue
+					}
+					markedOnSource = true
 
 					// Target: push a new entry; if it only holds an old REASSIGNED entry (participant came back), reuse it
 					let added = await model.updateOne(
@@ -848,21 +896,11 @@ module.exports = class ProgramUsersHelper {
 							{ arrayFilters: [{ 'e.userId': participantId, 'e.status': 'REASSIGNED' }] }
 						)
 						if (!(added.modifiedCount ?? added.nModified)) {
-							failed.push({
-								participantId,
-								reason: 'Participant is already assigned to the target Linkage Champion',
-							})
-							continue
+							throw new Error('Participant is already assigned to the target Linkage Champion')
 						}
 						revivedOnTarget = true
 					}
-					// Source: keep the entry as history, only flip its status
-					await model.updateOne(
-						{ _id: source._id },
-						{ $set: { 'entities.$[e].status': 'REASSIGNED', updatedAt: new Date() } },
-						{ arrayFilters: [{ 'e.userId': participantId, 'e.status': { $ne: 'REASSIGNED' } }] }
-					)
-					markedOnSource = true
+					// Source entry was already flipped to REASSIGNED above (kept as history)
 					await model.updateOne(
 						{ _id: participant._id },
 						{ $set: { hierarchy: buildHierarchy(oldHierarchy), updatedAt: new Date() } }
