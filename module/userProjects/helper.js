@@ -50,20 +50,28 @@ module.exports = class UserProjectsHelper {
 	/**
 	 * True when `userId` is the coach (programUsers hierarchy level 0) the project's participant is mapped to now.
 	 * The participant is the project's entity (entityInformation.externalId = participant user id).
-	 * @param {Object} project - project document with entityInformation.externalId and programInformation._id
+	 * An IDP / onboarding project belongs to a per-participant program (programInformation._id) whose programUsers
+	 * hierarchy is empty; the coach mapping lives in the LC program the project was created from (referenceFrom).
+	 * @param {Object} project - project document with entityInformation.externalId, programInformation._id, referenceFrom
 	 * @param {String} userId - logged-in user
 	 * @returns {Promise<Boolean>}
 	 */
 	static async isCurrentCoachOfProjectParticipant(project, userId) {
 		try {
 			const participantId = project?.entityInformation?.externalId
-			const programId = project?.programInformation?._id
-			if (!participantId || !programId || !userId) return false
-			const [participant] = await programUsersQueries.programUsersDocument(
-				{ userId: String(participantId), programId: programId.toString() },
-				['hierarchy']
-			)
-			const currentCoachId = participant?.hierarchy?.find((h) => h.level === 0)?.id
+			const programIds = [project?.referenceFrom, project?.programInformation?._id]
+				.filter(Boolean)
+				.map((id) => id.toString())
+			if (!participantId || !programIds.length || !userId) return false
+			let currentCoachId
+			for (const programId of programIds) {
+				const [participant] = await programUsersQueries.programUsersDocument(
+					{ userId: String(participantId), programId },
+					['hierarchy']
+				)
+				currentCoachId = participant?.hierarchy?.find((h) => h.level === 0)?.id
+				if (currentCoachId) break
+			}
 			return !!currentCoachId && String(currentCoachId) === String(userId)
 		} catch (error) {
 			return false
@@ -171,6 +179,7 @@ module.exports = class UserProjectsHelper {
 						'acl',
 						'userId',
 						'reflection',
+						'referenceFrom',
 					]
 				)
 
