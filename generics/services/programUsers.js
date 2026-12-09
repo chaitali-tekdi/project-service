@@ -266,12 +266,13 @@ module.exports = class ProgramUsersService {
 			// looked up separately and merged in below.
 			let reassignHistoryByUserId = new Map()
 			try {
+				// Key on the programId of the coach document just read: participant documents are not guaranteed to
+				// carry programExternalId, so a programExternalId request would otherwise never find their history
 				const participantFilter = {
 					tenantId: userDetails.userInformation.tenantId,
 					userId: { $in: userIds },
+					programId: String(docData.programId),
 				}
-				if (programId) participantFilter.programId = programId
-				else if (programExternalId) participantFilter.programExternalId = programExternalId
 
 				const participantDocs = await programUsersQueries.programUsersDocument(participantFilter, [
 					'userId',
