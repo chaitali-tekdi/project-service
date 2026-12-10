@@ -701,23 +701,16 @@ module.exports = class ProgramUsersHelper {
 	 * that participant only.
 	 * @method
 	 * @name reassignParticipants
-	 * @param {Object} bodyData - { tenantId, programId|programExternalId, originalId, targetId, userIds[], eventType, supervisorId? }
-	 * @returns {Object} { success, status, message, result: { moved[], failed[{ participantId, reason }] } }
+	 * @param {Object} bodyData - { tenantId, programId|programExternalId, sourceId, targetId, userIds[], eventType, supervisorId? }
+	 * @returns {Object} { success, status, message, result: { moved[], failed[{ userId, reason }] } }
 	 */
 	static async reassignParticipants(bodyData) {
-		const {
-			tenantId,
-			programId,
-			programExternalId,
-			originalId: sourceLcId,
-			targetId: targetLcId,
-			supervisorId,
-		} = bodyData
-		const participantIds = [...new Set((bodyData.userIds || []).map(String))]
+		const { tenantId, programId, programExternalId, sourceId, targetId, supervisorId } = bodyData
+		const userIds = [...new Set((bodyData.userIds || []).map(String))]
 		const model = database.models.programUsers
 		const fail = (status, message) => ({ success: false, status, message })
 		try {
-			if (String(sourceLcId) === String(targetLcId)) {
+			if (String(sourceId) === String(targetId)) {
 				return fail(HTTP_STATUS_CODE.bad_request.status, 'Source and target Linkage Champion must differ')
 			}
 			const program = await this.checkProgramExists(tenantId, programId, programExternalId)
@@ -726,12 +719,12 @@ module.exports = class ProgramUsersHelper {
 
 			const findDoc = (userId) =>
 				model.findOne({ userId: String(userId), programId: resolvedProgramId, tenantId }).lean()
-			const source = await findDoc(sourceLcId)
+			const source = await findDoc(sourceId)
 			if (!source)
 				return fail(HTTP_STATUS_CODE.not_found.status, 'Source Linkage Champion not found in the programme')
 			// The target must be an LC (org_admin) of the tenant according to the user service
-			const users = await userService.accountSearch([String(targetLcId)], tenantId, 'all', [], null, 1, 1)
-			const user = users?.success ? users.data?.data?.find((u) => String(u.id) === String(targetLcId)) : null
+			const users = await userService.accountSearch([String(targetId)], tenantId, 'all', [], null, 1, 1)
+			const user = users?.success ? users.data?.data?.find((u) => String(u.id) === String(targetId)) : null
 			const isLc = (user?.user_organizations || []).some((org) =>
 				(org.roles || []).some((r) => r.role?.title === 'org_admin')
 			)
@@ -740,7 +733,7 @@ module.exports = class ProgramUsersHelper {
 			// An LC that was never assigned anything has no programUsers document yet: create its (empty) one,
 			// like assignUsers does for the people it assigns. It reports to the same supervisor chain as the
 			// source LC; otherwise the moved participants would lose every level above the LC.
-			let target = await findDoc(targetLcId)
+			let target = await findDoc(targetId)
 			if (!target) {
 				// A supervisor may only use LCs already mapped to them: an LC without a document is mapped to nobody, and
 				// creating it here would silently put it under the source LC's supervisor
@@ -751,7 +744,7 @@ module.exports = class ProgramUsersHelper {
 					)
 				}
 				await model.updateOne(
-					{ userId: String(targetLcId), programId: resolvedProgramId },
+					{ userId: String(targetId), programId: resolvedProgramId },
 					{
 						$setOnInsert: {
 							programExternalId: program.externalId,
@@ -761,14 +754,14 @@ module.exports = class ProgramUsersHelper {
 							status: 'ACTIVE',
 							tenantId,
 							orgId: source.orgId,
-							createdBy: String(bodyData.requestedBy || sourceLcId),
-							updatedBy: String(bodyData.requestedBy || sourceLcId),
+							createdBy: String(bodyData.requestedBy || sourceId),
+							updatedBy: String(bodyData.requestedBy || sourceId),
 							createdAt: new Date(),
 						},
 					},
 					{ upsert: true }
 				)
-				target = await findDoc(targetLcId)
+				target = await findDoc(targetId)
 			}
 
 			// A supervisor may only move participants between LCs mapped to them
@@ -793,7 +786,7 @@ module.exports = class ProgramUsersHelper {
 				const upper = (currentHierarchy || [])
 					.filter((h) => h.level >= 1)
 					.map((h) => ({ level: h.level, id: h.id }))
-				return [{ level: 0, id: String(targetLcId) }, ...(targetChain.length ? targetChain : upper)]
+				return [{ level: 0, id: String(targetId) }, ...(targetChain.length ? targetChain : upper)]
 			}
 
 			// Participants that cannot be reassigned: dropped out / not eligible / inactive entity, or a deactivated /
@@ -814,20 +807,20 @@ module.exports = class ProgramUsersHelper {
 			const blockedAccounts = new Set()
 			try {
 				const accounts = await userService.accountSearch(
-					participantIds,
+					userIds,
 					tenantId,
 					'all',
 					[],
 					null,
 					1,
-					Math.max(participantIds.length, 1)
+					Math.max(userIds.length, 1)
 				)
 				const accountRows = accounts?.success ? accounts.data?.data || [] : []
 				accountRows.forEach((u) => INELIGIBLE.has(normStatus(u.status)) && blockedAccounts.add(String(u.id)))
 				// An account the user service does not return at all cannot be verified as active: not reassignable
 				if (accounts?.success) {
 					const returned = new Set(accountRows.map((u) => String(u.id)))
-					participantIds.forEach((id) => !returned.has(id) && blockedAccounts.add(id))
+					userIds.forEach((id) => !returned.has(id) && blockedAccounts.add(id))
 				}
 			} catch (accountErr) {
 				console.error('ProgramUsers reassignParticipants account status lookup failed:', accountErr)
@@ -837,21 +830,21 @@ module.exports = class ProgramUsersHelper {
 			const failed = []
 			// participant user id -> entity id (the id observations / submissions in samiksha are stored under)
 			const entityIds = {}
-			for (const participantId of participantIds) {
+			for (const userId of userIds) {
 				let addedToTarget = false
 				let removedFromSource = false
 				let revivedOnTarget = false
 				let entity = null
 				let oldHierarchy = null
 				try {
-					const participant = await findDoc(participantId)
+					const participant = await findDoc(userId)
 					const alreadyInTarget = await model.exists({
 						_id: target._id,
-						entities: { $elemMatch: { userId: participantId, status: { $ne: 'REASSIGNED' } } },
+						entities: { $elemMatch: { userId, status: { $ne: 'REASSIGNED' } } },
 					})
 					if (alreadyInTarget) {
 						failed.push({
-							participantId,
+							userId,
 							reason: 'Participant is already assigned to the target Linkage Champion',
 						})
 						continue
@@ -860,7 +853,7 @@ module.exports = class ProgramUsersHelper {
 						.findOne(
 							{
 								_id: source._id,
-								entities: { $elemMatch: { userId: participantId, status: { $ne: 'REASSIGNED' } } },
+								entities: { $elemMatch: { userId, status: { $ne: 'REASSIGNED' } } },
 							},
 							{ 'entities.$': 1 }
 						)
@@ -868,7 +861,7 @@ module.exports = class ProgramUsersHelper {
 					entity = current?.entities?.[0]
 					if (!participant || !entity) {
 						failed.push({
-							participantId,
+							userId,
 							reason: 'Participant is not assigned to the source Linkage Champion',
 						})
 						continue
@@ -878,10 +871,10 @@ module.exports = class ProgramUsersHelper {
 					if (
 						INELIGIBLE.has(normStatus(entity.status)) ||
 						INELIGIBLE.has(normStatus(participant.status)) ||
-						blockedAccounts.has(participantId)
+						blockedAccounts.has(userId)
 					) {
 						failed.push({
-							participantId,
+							userId,
 							reason: 'Participant is not eligible for reassignment (dropped out, not eligible, inactive or deactivated)',
 						})
 						continue
@@ -896,7 +889,7 @@ module.exports = class ProgramUsersHelper {
 						))
 					) {
 						failed.push({
-							participantId,
+							userId,
 							reason: 'Participant is not eligible for reassignment (dropout request pending approval)',
 						})
 						continue
@@ -910,13 +903,13 @@ module.exports = class ProgramUsersHelper {
 					const claimed = await model.updateOne(
 						{
 							_id: source._id,
-							entities: { $elemMatch: { userId: participantId, status: { $ne: 'REASSIGNED' } } },
+							entities: { $elemMatch: { userId, status: { $ne: 'REASSIGNED' } } },
 						},
-						{ $pull: { entities: { userId: participantId } }, $set: { updatedAt: new Date() } }
+						{ $pull: { entities: { userId } }, $set: { updatedAt: new Date() } }
 					)
 					if (!(claimed.modifiedCount ?? claimed.nModified)) {
 						failed.push({
-							participantId,
+							userId,
 							reason: 'Participant is not assigned to the source Linkage Champion',
 						})
 						continue
@@ -925,7 +918,7 @@ module.exports = class ProgramUsersHelper {
 
 					// Target: push a new entry; if it only holds an old REASSIGNED entry (participant came back), reuse it
 					let added = await model.updateOne(
-						{ _id: target._id, 'entities.userId': { $ne: participantId } },
+						{ _id: target._id, 'entities.userId': { $ne: userId } },
 						{ $push: { entities: entity }, $set: { updatedAt: new Date() } }
 					)
 					if (added.modifiedCount ?? added.nModified) {
@@ -934,7 +927,7 @@ module.exports = class ProgramUsersHelper {
 						added = await model.updateOne(
 							{ _id: target._id },
 							{ $set: { 'entities.$[e]': entity, updatedAt: new Date() } },
-							{ arrayFilters: [{ 'e.userId': participantId, 'e.status': 'REASSIGNED' }] }
+							{ arrayFilters: [{ 'e.userId': userId, 'e.status': 'REASSIGNED' }] }
 						)
 						if (!(added.modifiedCount ?? added.nModified)) {
 							throw new Error('Participant is already assigned to the target Linkage Champion')
@@ -944,41 +937,38 @@ module.exports = class ProgramUsersHelper {
 					// Source entry was already removed above. Record this move as a reassignHistory field on the
 					// participant document itself, alongside (not inside) hierarchy.
 					const reassignHistory = {
-						sourceLC: String(sourceLcId),
-						targetedLC: String(targetLcId),
+						sourceLC: String(sourceId),
+						targetedLC: String(targetId),
 						reassignedAt: new Date(),
 					}
 					await model.updateOne(
 						{ _id: participant._id },
 						{ $set: { hierarchy: buildHierarchy(oldHierarchy), reassignHistory, updatedAt: new Date() } }
 					)
-					moved.push(participantId)
-					if (entity.entityId) entityIds[participantId] = String(entity.entityId)
+					moved.push(userId)
+					if (entity.entityId) entityIds[userId] = String(entity.entityId)
 				} catch (err) {
 					// Undo what this participant already changed, so source/target/participant stay consistent
 					try {
 						if (removedFromSource)
 							await model.updateOne({ _id: source._id }, { $push: { entities: entity } })
 						if (addedToTarget)
-							await model.updateOne(
-								{ _id: target._id },
-								{ $pull: { entities: { userId: participantId } } }
-							)
+							await model.updateOne({ _id: target._id }, { $pull: { entities: { userId } } })
 						if (revivedOnTarget)
 							await model.updateOne(
 								{ _id: target._id },
 								{ $set: { 'entities.$[e].status': 'REASSIGNED' } },
-								{ arrayFilters: [{ 'e.userId': participantId }] }
+								{ arrayFilters: [{ 'e.userId': userId }] }
 							)
 						if (oldHierarchy)
 							await model.updateOne(
-								{ userId: participantId, programId: resolvedProgramId, tenantId },
+								{ userId, programId: resolvedProgramId, tenantId },
 								{ $set: { hierarchy: oldHierarchy } }
 							)
 					} catch (rollbackErr) {
 						console.error('ProgramUsers reassignParticipants rollback error:', rollbackErr)
 					}
-					failed.push({ participantId, reason: err.message || 'Unexpected error' })
+					failed.push({ userId, reason: err.message || 'Unexpected error' })
 				}
 			}
 

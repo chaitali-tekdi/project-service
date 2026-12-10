@@ -9,7 +9,7 @@ module.exports = (req) => {
 	let programUsersValidator = {
 		reassign: function () {
 			req.checkBody('tenantId').notEmpty().withMessage('tenantId is required')
-			req.checkBody('originalId').notEmpty().withMessage('originalId is required')
+			req.checkBody('sourceId').notEmpty().withMessage('sourceId is required')
 			req.checkBody('targetId').notEmpty().withMessage('targetId is required')
 			req.checkBody('eventType').notEmpty().withMessage('eventType is required')
 			req.checkBody('userIds').custom((value) => {

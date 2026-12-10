@@ -70,7 +70,7 @@ module.exports = class ProgramUsers extends Abstract {
 	 * @name reassign
 	 * @param {Object} req - request object
 	 * @param {String} req.body.tenantId - tenant id
-	 * @param {String} req.body.originalId - current LC user id
+	 * @param {String} req.body.sourceId - current LC user id
 	 * @param {String} req.body.targetId - destination LC user id
 	 * @param {Array} req.body.userIds - participant user ids
 	 * @returns {Object} { moved: [userId], failed: [{ userId, reason }] }
