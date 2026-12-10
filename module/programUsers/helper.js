@@ -726,7 +726,7 @@ module.exports = class ProgramUsersHelper {
 			const users = await userService.accountSearch([String(targetId)], tenantId, 'all', [], null, 1, 1)
 			const user = users?.success ? users.data?.data?.find((u) => String(u.id) === String(targetId)) : null
 			const isLc = (user?.user_organizations || []).some((org) =>
-				(org.roles || []).some((r) => r.role?.title === 'org_admin')
+				(org.roles || []).some((r) => r.role?.title === CONSTANTS.common.ORG_ADMIN)
 			)
 			if (!isLc) return fail(HTTP_STATUS_CODE.not_found.status, 'Target is not a Linkage Champion of the tenant')
 
@@ -837,7 +837,9 @@ module.exports = class ProgramUsersHelper {
 				let entity = null
 				let oldHierarchy = null
 				try {
+					// The participant's own document (status, hierarchy) is read once and reused for every check below
 					const participant = await findDoc(userId)
+					// A live (not REASSIGNED) entry on the target means the participant is already there
 					const alreadyInTarget = await model.exists({
 						_id: target._id,
 						entities: { $elemMatch: { userId, status: { $ne: 'REASSIGNED' } } },
@@ -849,6 +851,8 @@ module.exports = class ProgramUsersHelper {
 						})
 						continue
 					}
+					// Read the participant's entry on the source LC (kept as is and re-added to the target). This only reads:
+					// the eligibility checks below run before anything is changed, the atomic claim comes after them.
 					const current = await model
 						.findOne(
 							{
